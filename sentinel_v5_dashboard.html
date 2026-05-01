@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sentinel v5">
+<meta name="theme-color" content="#e8c84a">
+
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%2303050a'/><text x='96' y='130' font-size='100' text-anchor='middle' fill='%23e8c84a'>S</text></svg>">
+<title>Sentinel v5 — Live Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:     #03050a;
+  --s1:     #080c14;
+  --s2:     #0c1220;
+  --border: #141e2e;
+  --b2:     #1a2840;
+  --text:   #c8d8f0;
+  --muted:  #3a5070;
+  --gold:   #e8c84a;
+  --green:  #22d47a;
+  --red:    #e83a4a;
+  --blue:   #3a9fe8;
+  --cyan:   #22d4e8;
+  --strong: #a855f7;
+  --normal: #22d47a;
+  --orange: #e89a2a;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+
+body {
+background: var(--bg);
+color: var(--text);
+font-family: 'Barlow', sans-serif;
+font-weight: 300;
+min-height: 100vh;
+}
+
+/* SCANLINES */
+body::after {
+content: '';
+position: fixed; inset: 0;
+background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px);
+pointer-events: none; z-index: 9999;
+}
+
+/* GRID BG */
+body::before {
+content: '';
+position: fixed; inset: 0;
+background-image:
+linear-gradient(rgba(20,30,46,0.5) 1px, transparent 1px),
+linear-gradient(90deg, rgba(20,30,46,0.5) 1px, transparent 1px);
+background-size: 48px 48px;
+pointer-events: none;
+}
+
+/* ── HEADER ─────────────────────────────────────────────────── */
+.header {
+padding: 14px 16px 12px;
+border-bottom: 1px solid var(--border);
+background: var(--s1);
+display: flex;
+justify-content: space-between;
+align-items: flex-end;
+position: sticky; top: 0; z-index: 100;
+}
+
+.logo {
+font-family: 'Barlow Condensed', sans-serif;
+font-weight: 900;
+font-size: 22px;
+letter-spacing: 4px;
+color: var(--gold);
+text-shadow: 0 0 20px rgba(232,200,74,.3);
+text-transform: uppercase;
+line-height: 1;
+}
+
+.logo-sub {
+font-family: 'Share Tech Mono', monospace;
+font-size: 9px;
+letter-spacing: 2px;
+color: var(--muted);
+margin-top: 3px;
+}
+
+.header-right {
+display: flex;
+align-items: center;
+gap: 10px;
+}
+
+.engine-status {
+display: flex;
+align-items: center;
+gap: 6px;
+padding: 5px 10px;
+border: 1px solid;
+font-family: 'Share Tech Mono', monospace;
+font-size: 9px;
+letter-spacing: 1.5px;
+}
+
+.status-dot {
+width: 7px; height: 7px;
+border-radius: 50%;
+}
+
+.engine-online  { border-color: rgba(34,212,122,.3); color: var(--green); }
+.engine-online  .status-dot { background: var(--green); animation: pulse 1.5s infinite; box-shadow: 0 0 6px var(--green); }
+.engine-offline { border-color: rgba(232,58,74,.3); color: var(--red); }
+.engine-offline .status-dot { background: var(--red); }
+.engine-unknown { border-color: rgba(232,154,42,.3); color: var(--orange); }
+.engine-unknown .status-dot { background: var(--orange); animation: pulse 2s infinite; }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+/* ── LIVE BAR ────────────────────────────────────────────────── */
+.live-bar {
+display: flex;
+border-bottom: 1px solid var(--border);
+background: rgba(0,0,0,.4);
+overflow-x: auto;
+scrollbar-width: none;
+}
+.live-bar::-webkit-scrollbar { display: none; }
+
+.lb-item {
+padding: 9px 16px;
+border-right: 1px solid var(--border);
+flex-shrink: 0;
+}
+
+.lb-label {
+font-family: 'Share Tech Mono', monospace;
+font-size: 7px; letter-spacing: 1.5px;
+color: var(--muted); margin-bottom: 3px;
+text-transform: uppercase;
+}
+
+.lb-val {
+font-family: 'Share Tech Mono', monospace;
+font-size: 16px; font-weight: 500; line-height: 1;
+}
+
+/* ── LAYOUT ──────────────────────────────────────────────────── */
+.main { padding: 12px; }
+
+.top-grid {
+display: grid;
+grid-template-columns: 1fr 1fr;
+gap: 10px;
+margin-bottom: 10px;
+}
+
+/* ── PANEL ───────────────────────────────────────────────────── */
+.panel {
+background: var(--s1);
+border: 1px solid var(--border);
+margin-bottom: 10px;
+position: relative;
+}
+
+.panel-head {
+display: flex;
+justify-content: space-between;
+align-items: center;
+padding: 9px 14px;
+border-bottom: 1px solid var(--border);
+background: rgba(0,0,0,.25);
+}
+
+.ph-title {
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px; letter-spacing: 2px;
+color: var(--muted); text-transform: uppercase;
+}
+
+.ph-badge {
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px; padding: 2px 6px;
+border: 1px solid; letter-spacing: 1px;
+}
+
+.panel-body { padding: 14px; }
+
+/* ── KPI ─────────────────────────────────────────────────────── */
+.kpi-row {
+display: grid;
+grid-template-columns: repeat(4, 1fr);
+gap: 8px;
+margin-bottom: 10px;
+}
+
+.kpi {
+background: var(--s1);
+border: 1px solid var(--border);
+padding: 12px;
+position: relative;
+overflow: hidden;
+}
+
+.kpi::before {
+content: '';
+position: absolute;
+top: 0; left: 0; right: 0; height: 2px;
+}
+
+.kpi.k-gold::before   { background: var(--gold); }
+.kpi.k-green::before  { background: var(--green); }
+.kpi.k-blue::before   { background: var(--blue); }
+.kpi.k-orange::before { background: var(--orange); }
+.kpi.k-cyan::before   { background: var(--cyan); }
+.kpi.k-red::before    { background: var(--red); }
+
+.kpi-label {
+font-family: 'Share Tech Mono', monospace;
+font-size: 7px; letter-spacing: 1.5px;
+color: var(--muted); margin-bottom: 6px;
+text-transform: uppercase;
+}
+
+.kpi-val {
+font-family: 'Share Tech Mono', monospace;
+font-size: 20px; font-weight: 500;
+line-height: 1; margin-bottom: 3px;
+}
+
+.kpi-sub { font-size: 10px; color: var(--muted); }
+
+/* ── TRADE TABLE ─────────────────────────────────────────────── */
+.trade-wrap { overflow-x: auto; }
+
+.ttable {
+width: 100%; border-collapse: collapse;
+min-width: 600px;
+}
+
+.ttable th {
+font-family: 'Share Tech Mono', monospace;
+font-size: 7px; letter-spacing: 1.5px;
+color: var(--muted); padding: 8px 10px;
+border-bottom: 1px solid var(--border);
+text-align: left; text-transform: uppercase;
+background: rgba(0,0,0,.2); white-space: nowrap;
+}
+
+.ttable td {
+padding: 8px 10px;
+border-bottom: 1px solid var(--border);
+font-family: 'Share Tech Mono', monospace;
+font-size: 10px; white-space: nowrap;
+}
+
+.ttable tr.win td  { background: rgba(34,212,122,.025); }
+.ttable tr.loss td { background: rgba(232,58,74,.025); }
+.ttable tr:last-child td { border-bottom: none; }
+
+/* ── REGIME BADGE ────────────────────────────────────────────── */
+.rbadge {
+display: inline-block;
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px; padding: 2px 6px;
+border: 1px solid; letter-spacing: .5px;
+}
+.rbadge.STRONG { color: var(--strong); border-color: rgba(168,85,247,.4); }
+.rbadge.NORMAL { color: var(--normal); border-color: rgba(34,212,122,.4); }
+
+/* ── OPEN POSITION ───────────────────────────────────────────── */
+.pos-card {
+padding: 14px;
+background: rgba(34,212,122,.04);
+border: 1px solid rgba(34,212,122,.2);
+margin-bottom: 10px;
+}
+
+.pos-header {
+display: flex;
+justify-content: space-between;
+margin-bottom: 10px;
+}
+
+.pos-title {
+font-family: 'Barlow Condensed', sans-serif;
+font-weight: 700; font-size: 14px;
+letter-spacing: 2px; color: var(--green);
+}
+
+.pos-pnl {
+font-family: 'Share Tech Mono', monospace;
+font-size: 18px;
+}
+
+.pos-grid {
+display: grid;
+grid-template-columns: repeat(3,1fr);
+gap: 8px;
+}
+
+.pos-item-lbl {
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px; color: var(--muted);
+letter-spacing: 1px; margin-bottom: 3px;
+}
+
+.pos-item-val {
+font-family: 'Share Tech Mono', monospace;
+font-size: 12px;
+}
+
+/* ── LOG FEED ────────────────────────────────────────────────── */
+.log-feed {
+height: 160px;
+overflow-y: auto;
+font-family: 'Share Tech Mono', monospace;
+font-size: 10px;
+line-height: 1.7;
+padding: 10px 14px;
+scrollbar-width: thin;
+scrollbar-color: var(--border) transparent;
+}
+
+.log-entry { border-bottom: 1px solid rgba(255,255,255,.03); padding: 2px 0; }
+.log-info  { color: var(--cyan); }
+.log-signal{ color: var(--gold); }
+.log-trade { color: var(--green); }
+.log-warn  { color: var(--orange); }
+.log-error { color: var(--red); }
+.log-ts    { color: var(--muted); margin-right: 8px; font-size: 9px; }
+
+/* ── NO POSITION ─────────────────────────────────────────────── */
+.no-pos {
+padding: 20px 14px;
+text-align: center;
+font-family: 'Share Tech Mono', monospace;
+font-size: 10px;
+color: var(--muted);
+letter-spacing: 1px;
+}
+
+/* ── CHART ───────────────────────────────────────────────────── */
+.chart-wrap { padding: 14px; }
+
+/* SCROLLBAR */
+::-webkit-scrollbar { width: 3px; height: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); }
+
+/* ── FOOTER ──────────────────────────────────────────────────── */
+.footer {
+padding: 10px 16px;
+border-top: 1px solid var(--border);
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px;
+color: var(--muted);
+letter-spacing: 1px;
+display: flex;
+justify-content: space-between;
+}
+
+/* REFRESH BUTTON */
+.btn-refresh {
+background: transparent;
+border: 1px solid var(--b2);
+color: var(--muted);
+font-family: 'Share Tech Mono', monospace;
+font-size: 8px;
+letter-spacing: 1.5px;
+padding: 4px 10px;
+cursor: pointer;
+transition: all .15s;
+}
+.btn-refresh:hover { border-color: var(--gold); color: var(--gold); }
+
+</style>
+<script>
+(function() {
+  const manifest = {
+  "name": "Sentinel v5",
+  "short_name": "Sentinel",
+  "description": "Sentinel v5 Live Trading Dashboard",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#03050a",
+  "theme_color": "#e8c84a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='32' fill='%2303050a'/%3E%3Ctext x='96' y='138' font-size='110' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%23e8c84a'%3ES%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+};
+  const blob = new Blob([JSON.stringify(manifest)], {type: 'application/manifest+json'});
+  const url  = URL.createObjectURL(blob);
+  const link = document.createElement('link');
+  link.rel   = 'manifest';
+  link.href  = url;
+  document.head.appendChild(link);
+})();
+
+if ('serviceWorker' in navigator) {
+const swCode = `const CACHE_NAME = 'sentinel-v5-cache-v1';
+const ASSETS = [
+'./sentinel_v5_dashboard.html',
+'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
+'https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@300;400;500&display=swap'
+];
+self.addEventListener('install', event => {
+event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS).catch(() => {})));
+self.skipWaiting();
+});
+self.addEventListener('activate', event => {
+event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))));
+self.clients.claim();
+});
+self.addEventListener('fetch', event => {
+if (event.request.url.includes('localhost:8080')) return;
+event.respondWith(fetch(event.request).then(response => {
+if (response.ok) {
+const clone = response.clone();
+caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+}
+return response;
+}).catch(() => caches.match(event.request)));
+});`;
+const blob = new Blob([swCode], {type: 'application/javascript'});
+const url  = URL.createObjectURL(blob);
+navigator.serviceWorker.register(url, {scope: './'} )
+.then(r => console.log('SW OK:', r.scope))
+.catch(e => console.log('SW fout:', e));
+}
+</script>
+</head>
+<body>
+<div id="installBanner" style="display:none;position:fixed;bottom:0;left:0;right:0;background:#0c1220;border-top:1px solid #e8c84a;padding:12px 16px;z-index:1000;align-items:center;justify-content:space-between;font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:1px">
+  <div style="color:#c8d8f0">
+    <div style="color:#e8c84a;font-size:9px;margin-bottom:3px">SENTINEL v5 APP</div>
+    Voeg toe aan homescreen voor snelle toegang
+  </div>
+  <div style="display:flex;gap:8px">
+    <button onclick="document.getElementById('installBanner').style.display='none'" style="background:transparent;border:1px solid #3a5070;color:#3a5070;padding:6px 12px;font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1px;cursor:pointer">LATER</button>
+    <button onclick="installApp()" style="background:transparent;border:1px solid #e8c84a;color:#e8c84a;padding:6px 12px;font-family:'Share Tech Mono',monospace;font-size:9px;letter-spacing:1px;cursor:pointer">INSTALLEER</button>
+  </div>
+</div>
+<div class="header">
+  <div class="header-left">
+    <div class="logo">Sentinel v5</div>
+    <div class="logo-sub">XAUUSD · M15 · LIVE TRADING ENGINE · LONG ONLY</div>
+  </div>
+  <div class="header-right">
+    <button class="btn-refresh" onclick="fetchAll()">↻ REFRESH</button>
+    <div class="engine-status engine-unknown" id="engineStatus">
+      <div class="status-dot"></div>
+      <span id="engineStatusText">VERBINDEN...</span>
+    </div>
+  </div>
+</div>
+<div class="live-bar">
+  <div class="lb-item"><div class="lb-label">Balance</div><div class="lb-val" id="lbBalance" style="color:var(--gold)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Equity</div><div class="lb-val" id="lbEquity" style="color:var(--cyan)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Open P&L</div><div class="lb-val" id="lbPnl" style="color:var(--muted)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Trades</div><div class="lb-val" id="lbTrades" style="color:var(--blue)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Signals</div><div class="lb-val" id="lbSignals" style="color:var(--blue)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Laatste bar</div><div class="lb-val" id="lbLastBar" style="font-size:11px;color:var(--muted)">—</div></div>
+  <div class="lb-item"><div class="lb-label">Server tijd</div><div class="lb-val" id="lbTime" style="font-size:11px;color:var(--muted)">—</div></div>
+</div>
+<div class="main">
+  <div class="kpi-row">
+    <div class="kpi k-gold"><div class="kpi-label">Account Balance</div><div class="kpi-val" id="kpiBalance" style="color:var(--gold)">€—</div><div class="kpi-sub" id="kpiBalanceSub">ophalen...</div></div>
+    <div class="kpi k-green"><div class="kpi-label">Trades Uitgevoerd</div><div class="kpi-val" id="kpiTrades" style="color:var(--green)">—</div><div class="kpi-sub" id="kpiTradesSub">—</div></div>
+    <div class="kpi k-blue"><div class="kpi-label">Signalen Gegenereerd</div><div class="kpi-val" id="kpiSignals" style="color:var(--blue)">—</div><div class="kpi-sub">alle setups gevonden</div></div>
+    <div class="kpi k-cyan"><div class="kpi-label">Engine Heartbeat</div><div class="kpi-val" id="kpiHeartbeat" style="color:var(--cyan)">—</div><div class="kpi-sub">seconden geleden</div></div>
+  </div>
+  <div id="positionSection"></div>
+  <div class="top-grid">
+    <div class="panel">
+      <div class="panel-head"><div class="ph-title">Equity Curve</div><div class="ph-badge" id="equityReturn" style="color:var(--green);border-color:rgba(34,212,122,.3)">—</div></div>
+      <div class="chart-wrap"><canvas id="equityChart" height="160"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><div class="ph-title">Live Feed</div><div class="ph-badge" style="color:var(--cyan);border-color:rgba(34,212,122,.2)" id="liveFeedCount">0 events</div></div>
+      <div class="log-feed" id="logFeed"><div class="log-entry log-info"><span class="log-ts">—</span>Dashboard gestart. Verbinden met engine...</div></div>
+    </div>
+  </div>
+  <div class="panel" id="lastSignalPanel">
+    <div class="panel-head"><div class="ph-title">Laatste Signaal</div><div class="ph-badge" id="lastSignalBadge" style="color:var(--muted);border-color:var(--border)">GEEN</div></div>
+    <div class="panel-body" id="lastSignalBody"><div style="font-family:'Share Tech Mono',monospace;font-size:10px;color:var(--muted)">Wachten op eerste signaal...</div></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div class="ph-title">Trade History</div><div class="ph-badge" id="tradeCount" style="color:var(--blue);border-color:rgba(58,159,232,.3)">0 trades</div></div>
+    <div class="trade-wrap">
+      <table class="ttable">
+        <thead><tr><th>#</th><th>Datum</th><th>Regime</th><th>Entry</th><th>SL</th><th>TP</th><th>RR</th><th>Status</th><th>P&L</th></tr></thead>
+        <tbody id="tradeTableBody"><tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;font-family:'Share Tech Mono',monospace;font-size:10px">Geen trades</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<div class="footer"><span>SENTINEL v5 · XAUUSD M15 · LONG ONLY · 1% RISK COMPOUND · STRUCTUUR BOVEN GETALLEN</span><span id="footerTime">—</span></div>
+<script>
+const BRIDGE = "http://localhost:8080";
+const REFRESH_INTERVAL = 15000;
+let equityChart = null;
+let logEntries = [];
+let startBalance = null;
+let lastSignalTs = null;
+
+async function fetchAll() {
+  updateTime();
+  await Promise.all([fetchStatus(), fetchTrades(), fetchEquity(), fetchLastSignal()]);
+}
+
+async function apiFetch(path) {
+  try {
+    const r = await fetch(BRIDGE + path, { signal: AbortSignal.timeout(5000) });
+    if(!r.ok) return null;
+    return await r.json();
+  } catch(e) { return null; }
+}
+
+async function fetchStatus() {
+  const data = await apiFetch("/status");
+  const el = document.getElementById("engineStatus");
+  const txt = document.getElementById("engineStatusText");
+  if(!data) {
+    el.className = "engine-status engine-offline";
+    txt.textContent = "BRIDGE OFFLINE";
+    return;
+  }
+  const bal = data.account_balance || 0;
+  const eq = data.account_equity || 0;
+  if(!startBalance && bal > 0) startBalance = bal;
+  document.getElementById("lbBalance").textContent = "€" + fmt(bal);
+  document.getElementById("lbEquity").textContent = "€" + fmt(eq);
+  document.getElementById("lbTrades").textContent = data.total_trades || 0;
+  document.getElementById("lbSignals").textContent = data.total_signals || 0;
+  document.getElementById("kpiBalance").textContent = "€" + fmt(bal);
+  document.getElementById("kpiSignals").textContent = data.total_signals || 0;
+  if(startBalance) {
+    const ret = ((bal - startBalance) / startBalance * 100).toFixed(1);
+    document.getElementById("kpiBalanceSub").textContent = (ret >= 0 ? "+" : "") + ret + "% rendement";
+  }
+  const hb = data.seconds_since_hb;
+  document.getElementById("kpiHeartbeat").textContent = hb !== null ? hb + "s" : "—";
+  if(data.engine_running) { el.className = "engine-status engine-online"; txt.textContent = "ENGINE ACTIEF"; }
+  else { el.className = "engine-status engine-offline"; txt.textContent = "ENGINE OFFLINE"; }
+  if(data.open_position) renderPosition(data.open_position);
+  else document.getElementById("positionSection").innerHTML = '<div class="no-pos">GEEN OPEN POSITIE</div>';
+}
+
+function renderPosition(pos) {
+  const pnl = pos.profit || 0;
+  const pnlCol = pnl >= 0 ? "var(--green)" : "var(--red)";
+  document.getElementById("positionSection").innerHTML = `<div class="pos-card"><div class="pos-header"><div>OPEN POSITIE</div><div style="color:${pnlCol}">€${pnl.toFixed(2)}</div></div></div>`;
+}
+
+async function fetchTrades() {
+  const data = await apiFetch("/trades");
+  if(!data) return;
+  const trades = data.trades || [];
+  document.getElementById("tradeCount").textContent = trades.length + " trades";
+  const tbody = document.getElementById("tradeTableBody");
+  if(trades.length > 0) tbody.innerHTML = trades.map(t => `<tr><td>#</td><td>${t.date}</td><td>${t.regime}</td><td>${t.entry}</td><td>${t.sl}</td><td>${t.tp}</td><td>${t.rr}</td><td>${t.exit_type}</td><td>${t.pnl}</td></tr>`).join("");
+}
+
+async function fetchEquity() {
+  const data = await apiFetch("/equity");
+  if(!data || !data.curve) return;
+  const values = data.curve.map(p => p.balance);
+  if(!equityChart) {
+    equityChart = new Chart(document.getElementById("equityChart"), {
+      type: "line",
+      data: { labels: values.map((_,i)=>i), datasets: [{ data: values, borderColor: "#22d47a", fill: true }] },
+      options: { plugins: { legend: { display: false } } }
+    });
+  } else { equityChart.data.datasets[0].data = values; equityChart.update(); }
+}
+
+async function fetchLastSignal() {
+  const sig = await apiFetch("/signal/latest");
+  if(!sig) return;
+  document.getElementById("lastSignalBadge").textContent = sig.regime;
+}
+
+function fmt(n) { return Number(n).toLocaleString("nl", { minimumFractionDigits: 2 }); }
+function updateTime() { document.getElementById("lbTime").textContent = new Date().toTimeString().substring(0,8); }
+
+fetchAll();
+setInterval(fetchAll, REFRESH_INTERVAL);
+setInterval(updateTime, 1000);
+</script>
+</body>
+</html>
